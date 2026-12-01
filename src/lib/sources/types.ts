@@ -23,6 +23,8 @@ export interface Evidence {
   strength: "rich" | "thin" | "none";
   /** Every platform actually read for this report, in read order. Written by code, shown to the reader as-is. */
   platformsRead: PlatformRead[];
+  /** The website's security turned the reader away (bot challenge, block page, dropped connection), so "nothing public" would be the wrong thing to tell the visitor. */
+  blocked?: boolean;
 }
 
 export interface PlatformRead {

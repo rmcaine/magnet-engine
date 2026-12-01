@@ -3,7 +3,7 @@
  * About, Services, Team or Pricing. Plain fetch through safeFetch (public
  * hosts only), no provider, no cost. Ported from the Shortlist Report.
  */
-import { safeFetch } from "../safe-fetch";
+import { HONEST_UA, safeFetch, type SafeFetchResult } from "../safe-fetch";
 import { emptyEvidence, gradeStrength, type Evidence } from "./types";
 
 const MAX_PAGE_CHARS = 5000;
@@ -150,14 +150,68 @@ export function detectSignals(htmlPages: string[], textPages: string[]): SiteSig
 
 const INTERESTING = /(about|team|our-story|who-we-are|services|what-we-do|work-with|pricing|programs?|coaching|founder|offer|products?|shop)/i;
 
+// Bot-challenge and block pages from the common hosts and firewalls. Only
+// checked on short pages, so a real article that mentions Cloudflare is safe.
+const CHALLENGE_MARKERS: RegExp[] = [
+  /sgcaptcha/i, // SiteGround: 202 + meta refresh to /.well-known/sgcaptcha/
+  /<title>\s*just a moment/i, // Cloudflare interstitial
+  // Cloudflare challenge scripts. Not "challenge-platform": Cloudflare adds that script to ordinary pages too.
+  /cf-chl-|cf_chl_opt/i,
+  /attention required!\s*\|\s*cloudflare/i,
+  /_incapsula_resource|incapsula incident/i, // Imperva
+  /captcha-delivery\.com/i, // DataDome
+  /<title>\s*(access denied|403 forbidden|request rejected)/i,
+];
+const SHORT_PAGE_CHARS = 1500;
+
+/** True when the response is a security gate rather than the site itself. */
+export function looksBlocked(res: { status: number; body: string }): boolean {
+  if (res.status === 403 || res.status === 429) return true;
+  const short = htmlToText(res.body).text.length < SHORT_PAGE_CHARS;
+  if (!short) return false;
+  // 202 and 503 with almost nothing on the page are how challenge screens arrive.
+  if (res.status === 202 || res.status === 503) return true;
+  return CHALLENGE_MARKERS.some((marker) => marker.test(res.body));
+}
+
+/** A connection the server cut before answering: how SiteGround's filter turned us away on 12-01. */
+function droppedConnection(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code;
+  return code === "ECONNRESET" || code === "EPIPE" || /socket hang up/i.test(String((err as Error | null)?.message ?? ""));
+}
+
+type HomeFetch = { page: SafeFetchResult; headers: Record<string, string> | undefined } | "blocked" | null;
+
+async function fetchHomeOnce(url: string, headers: Record<string, string> | undefined): Promise<HomeFetch> {
+  try {
+    const page = await safeFetch(url, { timeoutMs: 9000, headers });
+    return looksBlocked(page) ? "blocked" : { page, headers };
+  } catch (err) {
+    return droppedConnection(err) ? "blocked" : null;
+  }
+}
+
+/**
+ * Fetches the homepage. If the site's security turns the browser-style
+ * request away, asks once more under an honest name (some filters block
+ * look-alike browser strings but let a named reader through). Never retries
+ * a timeout, so a slow site costs one wait, not two.
+ */
+async function fetchHome(url: string): Promise<HomeFetch> {
+  const first = await fetchHomeOnce(url, undefined);
+  if (first !== "blocked") return first;
+  return fetchHomeOnce(url, { "user-agent": HONEST_UA });
+}
+
 export async function readWebsite(url: string): Promise<Evidence> {
   const evidence = emptyEvidence("website", url);
-  let home;
-  try {
-    home = await safeFetch(url, { timeoutMs: 9000 });
-  } catch {
+  const fetched = await fetchHome(url);
+  if (fetched === "blocked") {
+    evidence.blocked = true;
     return evidence;
   }
+  if (!fetched) return evidence;
+  const { page: home, headers } = fetched;
   if (home.status >= 400 || !/html|text/i.test(home.contentType)) return evidence;
   const parsed = htmlToText(home.body);
   const origin = new URL(home.finalUrl).origin;
@@ -181,8 +235,9 @@ export async function readWebsite(url: string): Promise<Evidence> {
   const pages = await Promise.all(
     candidates.map(async (pageUrl) => {
       try {
-        const res = await safeFetch(pageUrl, { timeoutMs: 7000 });
-        return res.status < 400 && /html|text/i.test(res.contentType) ? { url: res.finalUrl, html: res.body } : null;
+        // Same user agent the homepage answered to.
+        const res = await safeFetch(pageUrl, { timeoutMs: 7000, headers });
+        return res.status < 400 && /html|text/i.test(res.contentType) && !looksBlocked(res) ? { url: res.finalUrl, html: res.body } : null;
       } catch {
         return null;
       }

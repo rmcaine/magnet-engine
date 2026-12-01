@@ -172,7 +172,7 @@ export async function runReport(id: string, settingsOverride?: Settings): Promis
 
     const evidence = await gatherEvidence(settings, claimed.source, claimed.url, claimed.hints ?? {});
     runIds = evidence.apifyRunIds;
-    if (evidence.strength === "none" && claimed.notes.length === 0) throw new SourceError("nothing_public");
+    if (evidence.strength === "none" && claimed.notes.length === 0) throw new SourceError(evidence.blocked ? "site_blocked" : "nothing_public");
 
     await updateReport(id, (record) => ({ ...record, phase: "writing", updatedAt: new Date().toISOString() }));
     const written = await writeReport(settings, evidence, claimed.notes);
@@ -222,6 +222,8 @@ export function publicErrorMessage(code: string | null): string {
     case "not_found":
     case "nothing_public":
       return "We couldn't find enough public information at that link. Check the link and try again.";
+    case "site_blocked":
+      return "That website's security wouldn't let our reader in, so we couldn't see the page. Try your Facebook or LinkedIn link instead.";
     case "timeout":
       return "This one took too long. Please try again in a minute.";
     default:
@@ -245,6 +247,7 @@ export function ownerErrorMessage(code: string | null): string {
     no_public_posts: "The Facebook profile has no public posts (likely set to Friends only).",
     not_found: "Nothing was found at that link.",
     nothing_public: "There was nothing public to read at that link.",
+    site_blocked: "The website's security (a bot filter such as SiteGround's or Cloudflare's) blocked the reader. Build from their Facebook or LinkedIn link instead.",
     timeout: "The build timed out. Try rebuilding.",
     too_many_attempts: "The build failed twice. Try rebuilding later.",
   };
