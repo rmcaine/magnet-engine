@@ -9,3 +9,15 @@ describe("no_public_posts messages", () => {
     expect(ownerErrorMessage("no_public_posts")).toMatch(/no public posts/i);
   });
 });
+
+describe("site_blocked messages", () => {
+  it("says the site's security blocked us and offers Facebook or LinkedIn, not 'nothing public'", () => {
+    const message = publicErrorMessage("site_blocked");
+    expect(message).toMatch(/security/i);
+    expect(message).toMatch(/Facebook or LinkedIn/);
+    expect(message).not.toMatch(/enough public information/);
+  });
+  it("tells the owner it was a bot filter", () => {
+    expect(ownerErrorMessage("site_blocked")).toMatch(/bot filter/i);
+  });
+});

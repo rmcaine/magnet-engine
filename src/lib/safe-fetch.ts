@@ -124,6 +124,14 @@ export function pinnedLookup(address: string, family: 4 | 6): LookupFunction {
 
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 
+/**
+ * A user agent that says plainly who is asking. Some hosts' bot filters
+ * (SiteGround's, seen 12-01 on replace-your-salary.com) drop the connection
+ * for the browser string above but serve the page to a reader that names
+ * itself, so readWebsite retries once with this before giving up.
+ */
+export const HONEST_UA = "MagnetEngine/1.0 (+https://github.com/rmcaine/magnet-engine)";
+
 export interface SafeFetchOptions {
   method?: "GET" | "POST";
   body?: string;

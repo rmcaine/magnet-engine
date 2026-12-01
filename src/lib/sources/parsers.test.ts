@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { summarizeFacebookPosts } from "./facebook";
 import { summarizeInstagram } from "./instagram";
 import { summarizePosts, summarizeProfile } from "./linkedin";
-import { detectSignals, htmlToText } from "./website";
+import { detectSignals, htmlToText, looksBlocked } from "./website";
 import { parseFeed } from "./youtube";
 
 describe("youtube parseFeed", () => {
@@ -65,6 +65,35 @@ describe("website signals", () => {
     expect(page.description).toBe("We roast coffee in Austin.");
     expect(page.text).toContain("Fresh & local");
     expect(page.text).not.toContain("bad()");
+  });
+});
+
+describe("website looksBlocked", () => {
+  const realPage = `<title>Replace Your Salary</title><p>${"A real paragraph about leaving a job and building income. ".repeat(60)}</p>`;
+  it("spots SiteGround's sgcaptcha page", () => {
+    const sg = '<html><head><link rel="icon" href="data:;"><meta http-equiv="refresh" content="0;/.well-known/sgcaptcha/?r=%2F&y=abc"></head></html>';
+    expect(looksBlocked({ status: 202, body: sg })).toBe(true);
+    expect(looksBlocked({ status: 200, body: sg })).toBe(true);
+  });
+  it("spots Cloudflare's 'Just a moment' challenge", () => {
+    const cf = '<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><script>window._cf_chl_opt={}</script></body></html>';
+    expect(looksBlocked({ status: 403, body: cf })).toBe(true);
+    expect(looksBlocked({ status: 200, body: cf })).toBe(true);
+  });
+  it("treats 403 and 429 as blocked, and 202/503 only when the page is nearly empty", () => {
+    expect(looksBlocked({ status: 403, body: realPage })).toBe(true);
+    expect(looksBlocked({ status: 429, body: "" })).toBe(true);
+    expect(looksBlocked({ status: 503, body: "<p>Please wait</p>" })).toBe(true);
+    expect(looksBlocked({ status: 202, body: realPage })).toBe(false);
+  });
+  it("leaves real pages alone, even short ones on Cloudflare", () => {
+    expect(looksBlocked({ status: 200, body: realPage })).toBe(false);
+    const smallCloudflareSite = '<title>Joe\'s Bakery</title><p>Fresh bread daily.</p><script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>';
+    expect(looksBlocked({ status: 200, body: smallCloudflareSite })).toBe(false);
+    expect(looksBlocked({ status: 404, body: "<p>Not found</p>" })).toBe(false);
+  });
+  it("ignores a marker word inside a long real article", () => {
+    expect(looksBlocked({ status: 200, body: `${realPage}<p>How sgcaptcha works</p>` })).toBe(false);
   });
 });
 

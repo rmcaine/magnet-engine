@@ -63,3 +63,25 @@ describe("runReport with the detected source kind", () => {
     expect(gatherEvidence).not.toHaveBeenCalled();
   });
 });
+
+describe("runReport when nothing could be read", () => {
+  const empty = { ...evidence, source: "website", facts: [], blocks: [], strength: "none" };
+  beforeEach(() => {
+    mem.clear();
+    gatherEvidence.mockReset();
+  });
+
+  it("fails with site_blocked when the website's security turned the reader away", async () => {
+    gatherEvidence.mockResolvedValue({ ...empty, blocked: true });
+    const record = await createReport({ mode: "sent", source: "website", url: "https://replace-your-salary.com/" });
+    await runReport(record.id, settingsWith("any"));
+    expect((await getReport(record.id))?.errorCode).toBe("site_blocked");
+  });
+
+  it("still fails with nothing_public when the page was simply empty", async () => {
+    gatherEvidence.mockResolvedValue(empty);
+    const record = await createReport({ mode: "sent", source: "website", url: "https://empty.example/" });
+    await runReport(record.id, settingsWith("any"));
+    expect((await getReport(record.id))?.errorCode).toBe("nothing_public");
+  });
+});
